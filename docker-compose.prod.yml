@@ -1,0 +1,17 @@
+services:
+  init:
+    environment:
+      NODE_ENV: production
+
+  backend:
+    environment:
+      NODE_ENV: production
+
+  frontend:
+    ports:
+      - '${FRONTEND_PROD_PORT:-8080}:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/healthz']
+      interval: 10s
+      timeout: 5s
+      retries: 6

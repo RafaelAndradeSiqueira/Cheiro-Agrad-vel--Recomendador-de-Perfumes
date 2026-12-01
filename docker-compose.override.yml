@@ -1,0 +1,61 @@
+services:
+  db:
+    ports:
+      - '127.0.0.1:${DB_HOST_PORT:-55432}:5432'
+
+  init:
+    build:
+      target: dev
+    environment:
+      NODE_ENV: development
+    command:
+      ['sh', '-c', 'npm install --no-audit --no-fund && npx prisma generate && npm run bootstrap']
+    volumes:
+      - ./backend:/app
+      - backend_node_modules:/app/node_modules
+
+  backend:
+    build:
+      target: dev
+    environment:
+      NODE_ENV: development
+      TSC_WATCHFILE: DynamicPriorityPolling
+      TSC_WATCHDIRECTORY: DynamicPriorityPolling
+      CHOKIDAR_USEPOLLING: 'true'
+    command: ['npm', 'run', 'start:dev']
+    ports:
+      - '${BACKEND_PORT:-3000}:3000'
+    volumes:
+      - ./backend:/app
+      - backend_node_modules:/app/node_modules
+
+  frontend:
+    build:
+      target: dev
+    environment:
+      NODE_ENV: development
+      VITE_USE_POLLING: 'true'
+      VITE_API_PROXY_TARGET: http://backend:3000
+    command:
+      ['sh', '-c', 'npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173']
+    ports:
+      - '${FRONTEND_PORT:-5173}:5173'
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  backend_node_modules:
+  frontend_node_modules:

@@ -1,0 +1,329 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum NotePosition {
+  TOP
+  HEART
+  BASE
+  UNSPECIFIED
+}
+
+enum GenderHint {
+  MASCULINE
+  FEMININE
+}
+
+enum IntensityLevel {
+  SOFT
+  MODERATE
+  INTENSE
+}
+
+enum Occasion {
+  WORK
+  GYM
+  DAILY
+  DATE
+  PARTY
+  FORMAL
+  OUTDOOR
+  CASUAL
+  SPECIAL
+}
+
+enum RecommendationMode {
+  FAVORITES
+  PREFERENCES
+}
+
+enum RecommendationStatus {
+  OK
+  INSUFFICIENT
+}
+
+enum ExplanationSource {
+  LLM
+  TEMPLATE
+  NONE
+}
+
+enum FeedbackType {
+  LIKE
+  DISLIKE
+  ALREADY_KNOWN
+}
+
+enum ImportStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model House {
+  id        String    @id @default(uuid()) @db.Uuid
+  sourceId  String    @unique @map("source_id")
+  name      String
+  country   String?
+  founded   Int?
+  type      String?
+  portrait  String?
+  sourceUrl String?   @map("source_url")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  perfumes  Perfume[]
+
+  @@map("houses")
+}
+
+model Note {
+  id             String        @id @default(uuid()) @db.Uuid
+  sourceId       String        @unique @map("source_id")
+  name           String        @unique
+  labelPt        String?       @map("label_pt")
+  aliases        String[]
+  materialFamily String?       @map("material_family")
+  origin         String?
+  smell          String?
+  sourceUrl      String?       @map("source_url")
+  searchText     String        @map("search_text")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  perfumes       PerfumeNote[]
+
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "notes_search_text_trgm_idx")
+  @@map("notes")
+}
+
+model Perfume {
+  id              String                 @id @default(uuid()) @db.Uuid
+  sourceId        String                 @unique @map("source_id")
+  name            String
+  houseId         String                 @map("house_id") @db.Uuid
+  year            Int?
+  perfumers       String[]
+  concentration   String?
+  family          String
+  secondaryFamily String?                @map("secondary_family")
+  characters      String[]
+  seasons         String[]
+  timesOfDay      String[]               @map("times_of_day")
+  description     String
+  popularityRank  Int?                   @map("popularity_rank")
+  sourceUrl       String                 @map("source_url")
+  imageUrl        String?                @map("image_url")
+  genderHint      GenderHint?            @map("gender_hint")
+  genderSource    String?                @map("gender_source")
+  searchText      String                 @map("search_text")
+  contentHash     String                 @map("content_hash")
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+  house           House                  @relation(fields: [houseId], references: [id])
+  notes           PerfumeNote[]
+  features        PerfumeFeatures?
+  occasionScores  PerfumeOccasionScore[]
+  embeddings      PerfumeEmbedding[]
+  favoritedBy     UserFavoritePerfume[]
+  recommendedIn   RecommendationItem[]
+
+  @@index([houseId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "perfumes_search_text_trgm_idx")
+  @@map("perfumes")
+}
+
+model PerfumeNote {
+  perfumeId String       @map("perfume_id") @db.Uuid
+  noteId    String       @map("note_id") @db.Uuid
+  position  NotePosition
+  sortOrder Int          @map("sort_order")
+  perfume   Perfume      @relation(fields: [perfumeId], references: [id], onDelete: Cascade)
+  note      Note         @relation(fields: [noteId], references: [id])
+
+  @@id([perfumeId, noteId, position])
+  @@index([noteId])
+  @@map("perfume_notes")
+}
+
+model CatalogImport {
+  id         String       @id @default(uuid()) @db.Uuid
+  source     String
+  version    String
+  status     ImportStatus
+  stats      Json?
+  error      String?
+  startedAt  DateTime     @default(now()) @map("started_at")
+  finishedAt DateTime?    @map("finished_at")
+
+  @@map("catalog_imports")
+}
+
+model PerfumeFeatures {
+  perfumeId         String         @id @map("perfume_id") @db.Uuid
+  intensityScore    Float          @map("intensity_score")
+  intensityLevel    IntensityLevel @map("intensity_level")
+  intensitySource   String         @map("intensity_source")
+  classifierVersion String         @map("classifier_version")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+  perfume           Perfume        @relation(fields: [perfumeId], references: [id], onDelete: Cascade)
+
+  @@map("perfume_features")
+}
+
+model PerfumeOccasionScore {
+  perfumeId         String   @map("perfume_id") @db.Uuid
+  occasion          Occasion
+  score             Float
+  reasons           Json
+  classifierVersion String   @map("classifier_version")
+  perfume           Perfume  @relation(fields: [perfumeId], references: [id], onDelete: Cascade)
+
+  @@id([perfumeId, occasion])
+  @@index([occasion, score])
+  @@map("perfume_occasion_scores")
+}
+
+model PerfumeEmbedding {
+  id              String                      @id @default(uuid()) @db.Uuid
+  perfumeId       String                      @map("perfume_id") @db.Uuid
+  model           String
+  dimensions      Int
+  templateVersion String                      @map("template_version")
+  textHash        String                      @map("text_hash")
+  embedding       Unsupported("vector(1024)")
+  createdAt       DateTime                    @default(now()) @map("created_at")
+  updatedAt       DateTime                    @default(now()) @map("updated_at")
+  perfume         Perfume                     @relation(fields: [perfumeId], references: [id], onDelete: Cascade)
+
+  @@unique([perfumeId, model])
+  @@index([model])
+  @@map("perfume_embeddings")
+}
+
+model QueryEmbeddingCache {
+  hash      String                      @id
+  model     String
+  embedding Unsupported("vector(1024)")
+  createdAt DateTime                    @default(now()) @map("created_at")
+
+  @@map("query_embedding_cache")
+}
+
+model User {
+  id              String                   @id @default(uuid()) @db.Uuid
+  email           String                   @unique
+  passwordHash    String                   @map("password_hash")
+  displayName     String                   @map("display_name")
+  createdAt       DateTime                 @default(now()) @map("created_at")
+  updatedAt       DateTime                 @updatedAt @map("updated_at")
+  refreshTokens   RefreshToken[]
+  profile         UserPreferenceProfile?
+  favorites       UserFavoritePerfume[]
+  recommendations RecommendationRequest[]
+  feedback        RecommendationFeedback[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model UserPreferenceProfile {
+  userId             String          @id @map("user_id") @db.Uuid
+  favoriteFamilies   String[]        @map("favorite_families")
+  likedNoteIds       String[]        @map("liked_note_ids") @db.Uuid
+  dislikedNoteIds    String[]        @map("disliked_note_ids") @db.Uuid
+  preferredStyles    String[]        @map("preferred_styles")
+  intensity          IntensityLevel?
+  preferredOccasions Occasion[]      @map("preferred_occasions")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preference_profiles")
+}
+
+model UserFavoritePerfume {
+  userId    String   @map("user_id") @db.Uuid
+  perfumeId String   @map("perfume_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  perfume   Perfume  @relation(fields: [perfumeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, perfumeId])
+  @@map("user_favorite_perfumes")
+}
+
+model RecommendationRequest {
+  id                String                  @id @default(uuid()) @db.Uuid
+  userId            String                  @map("user_id") @db.Uuid
+  mode              RecommendationMode
+  input             Json
+  occasions         Occasion[]
+  parentRequestId   String?                 @map("parent_request_id") @db.Uuid
+  refinement        String?
+  status            RecommendationStatus
+  summary           String?
+  rankingVersion    String                  @map("ranking_version")
+  classifierVersion String                  @map("classifier_version")
+  embeddingModel    String                  @map("embedding_model")
+  explanationSource ExplanationSource       @map("explanation_source")
+  llmModel          String?                 @map("llm_model")
+  createdAt         DateTime                @default(now()) @map("created_at")
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent            RecommendationRequest?  @relation("Refinements", fields: [parentRequestId], references: [id], onDelete: SetNull)
+  refinements       RecommendationRequest[] @relation("Refinements")
+  items             RecommendationItem[]
+
+  @@index([userId, createdAt])
+  @@map("recommendation_requests")
+}
+
+model RecommendationItem {
+  id               String                   @id @default(uuid()) @db.Uuid
+  requestId        String                   @map("request_id") @db.Uuid
+  perfumeId        String                   @map("perfume_id") @db.Uuid
+  rank             Int
+  finalScore       Float                    @map("final_score")
+  compatibility    Int
+  scoreBreakdown   Json                     @map("score_breakdown")
+  occasionFit      Json                     @map("occasion_fit")
+  reason           String
+  occasionNote     String?                  @map("occasion_note")
+  highlightedNotes String[]                 @map("highlighted_notes")
+  request          RecommendationRequest    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  perfume          Perfume                  @relation(fields: [perfumeId], references: [id])
+  feedback         RecommendationFeedback[]
+
+  @@unique([requestId, perfumeId])
+  @@map("recommendation_items")
+}
+
+model RecommendationFeedback {
+  id        String             @id @default(uuid()) @db.Uuid
+  userId    String             @map("user_id") @db.Uuid
+  itemId    String             @map("item_id") @db.Uuid
+  type      FeedbackType
+  createdAt DateTime           @default(now()) @map("created_at")
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item      RecommendationItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itemId, type])
+  @@index([userId, type])
+  @@map("recommendation_feedback")
+}
